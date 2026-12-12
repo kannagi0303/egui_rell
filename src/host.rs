@@ -71,6 +71,19 @@ fn viewport_scope(viewport: egui::ViewportId) -> Id {
     Id::unique(("egui_rell", viewport))
 }
 
+/// Last committed vertical offset for an explicit scroll ID in this viewport.
+/// Returns None when the scroll branch was absent from the previous pass.
+/// Read it before or after show, outside the render callback.
+pub fn scroll_offset(context: &egui::Context, id: Id) -> Option<f32> {
+    let scope = viewport_scope(context.viewport_id());
+    context.data_mut(|data| {
+        data.get_temp_mut_or_default::<ViewportState>(scope)
+            .scroll
+            .get(&scope.with(("element", id)))
+            .copied()
+    })
+}
+
 /// Lays out the viewport root and renders visible leaves and decorations in tree order.
 ///
 /// Call once per egui viewport per pass in a bounded host UI. Measurement may
@@ -110,6 +123,13 @@ pub fn show<Role>(
         }
     };
 
+    for entry in &entries {
+        if entry.scroll_content_height.is_some() {
+            previous_scroll
+                .entry(entry.id)
+                .or_insert(entry.element.initial_offset);
+        }
+    }
     let clip = ui.clip_rect().intersect(available);
     let mut geometry = Vec::with_capacity(entries.len());
     project(
@@ -119,6 +139,16 @@ pub fn show<Role>(
         &previous_scroll,
         &mut geometry,
     );
+
+    if crate::viewport_geometry::reveal(&entries, &geometry, &mut previous_scroll) {
+        project(
+            &entries,
+            available.min,
+            clip,
+            &previous_scroll,
+            &mut geometry,
+        );
+    }
 
     let pointer_over_host = ui.rect_contains_pointer(clip);
     let offset_changed = context.input_mut(|input| {
@@ -229,9 +259,7 @@ fn paint_depth<Role>(
                 view.offset,
                 view.max_offset,
             );
-            if offset != 0.0 {
-                next_scroll.insert(scroll_entry.id, offset);
-            }
+            next_scroll.insert(scroll_entry.id, offset);
         }
     }
 }

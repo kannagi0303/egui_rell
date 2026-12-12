@@ -37,6 +37,8 @@ pub struct UiElement<Role> {
     pub(crate) layout: ElementLayoutContract,
     pub(crate) id: Option<Id>,
     pub(crate) padding: Insets,
+    pub(crate) initial_offset: f32,
+    pub(crate) reveal: Option<egui::Align>,
     pub(crate) shrink_to_fit: bool,
     pub(crate) template_sizing: Option<TemplateSizing>,
     pub(crate) content_alignment: Option<(HorizontalAlignment, VerticalAlignment)>,
@@ -115,6 +117,8 @@ impl<Role> UiElement<Role> {
             layout: ElementLayoutContract::default(),
             id: None,
             padding: Insets::default(),
+            initial_offset: 0.0,
+            reveal: None,
             shrink_to_fit: false,
             template_sizing: None,
             content_alignment: None,
@@ -227,6 +231,22 @@ impl<Role> UiElement<Role> {
         .with_layout(layout);
         popup.shrink_to_fit = shrink_to_fit;
         popup
+    }
+
+    /// Restores the offset of a vertical scroll element when it first appears
+    /// or returns after being absent. Subsequent passes retain the live offset.
+    pub fn initial_scroll_offset(mut self, offset: f32) -> Self {
+        if offset.is_finite() {
+            self.initial_offset = offset.max(0.0);
+        }
+        self
+    }
+
+    /// Requests alignment within the nearest vertical scroll ancestor.
+    /// Set this only on the pass handling the request. The last request wins.
+    pub fn scroll_into_view(mut self, alignment: egui::Align) -> Self {
+        self.reveal = Some(alignment);
+        self
     }
 
     /// Clips a vertically scrollable branch. Size this element with a finite height.

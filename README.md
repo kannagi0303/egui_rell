@@ -58,4 +58,12 @@ composed element. A decoration receives the outer rectangle and paints before
 its children. An element with a preferred width can use `shrink_to_fit()` to
 give up space to fixed actions when a row narrows.
 
+Use `scroll_offset(ctx, id)` to save a scroll position before switching pages.
+Apply `initial_scroll_offset(points)` to restore it on entry. For a one-shot
+selection change, mark the target with `scroll_into_view(egui::Align::Center)`.
+The framework resolves the target even if it starts outside the clip.
+
+For custom painting within an allocated slot, `split_strip` divides a row
+or column of measured and weighted parts without creating another layout tree.
+
 MIT licensed.

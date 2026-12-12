@@ -126,3 +126,37 @@ pub(crate) fn apply_wheel<Role>(
     }
     *wheel != initial_wheel
 }
+
+// Use the solved outer box even for targets not currently visible. A popup
+// starts its own scrolling scope and cannot reposition its anchor's scroller.
+pub(crate) fn reveal<Role>(
+    entries: &[Entry<'_, Role>],
+    geometry: &[Geometry],
+    offsets: &mut HashMap<Id, f32>,
+) -> bool {
+    let mut changed = false;
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(align) = entry.element.reveal else {
+            continue;
+        };
+        let target = &geometry[index];
+        let mut ancestor = entry.parent;
+        while let Some(i) = ancestor {
+            let view = &geometry[i];
+            if target.popup_depth != view.popup_depth {
+                break;
+            }
+            if entries[i].scroll_content_height.is_some() {
+                let fraction = align.to_factor();
+                let delta = target.outer_rect.top() - view.content_rect.top()
+                    + fraction * (target.outer_rect.height() - view.content_rect.height());
+                let next = (view.offset + delta).clamp(0.0, view.max_offset);
+                offsets.insert(entries[i].id, next);
+                changed |= next != view.offset;
+                break;
+            }
+            ancestor = entries[i].parent;
+        }
+    }
+    changed
+}

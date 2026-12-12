@@ -1,3 +1,4 @@
+use crate::LayoutSize;
 /// Horizontal alignment in the element's parent slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HorizontalAlignment {
@@ -91,4 +92,51 @@ impl ElementLayoutContract {
         self.vertical_alignment = vertical;
         self
     }
+}
+
+impl ElementLayoutContract {
+    /// Measures one control in a slot already allocated by its parent.
+    /// Star uses the allocated extent. Auto stretches only when requested.
+    pub fn resolve_size_for_parent_slot(
+        self,
+        parent_slot: LayoutSize,
+        intrinsic_size: LayoutSize,
+    ) -> LayoutSize {
+        LayoutSize::new(
+            resolve_axis_size(
+                self.width,
+                self.horizontal_alignment == HorizontalAlignment::Stretch,
+                parent_slot.width,
+                intrinsic_size.width,
+                self.min_width,
+                self.max_width,
+            ),
+            resolve_axis_size(
+                self.height,
+                self.vertical_alignment == VerticalAlignment::Stretch,
+                parent_slot.height,
+                intrinsic_size.height,
+                self.min_height,
+                self.max_height,
+            ),
+        )
+    }
+}
+fn resolve_axis_size(
+    length: LayoutLength,
+    stretch_when_auto: bool,
+    parent_size: f32,
+    intrinsic_size: f32,
+    min_size: f32,
+    max_size: f32,
+) -> f32 {
+    let raw = match length {
+        LayoutLength::Auto if stretch_when_auto => parent_size,
+        LayoutLength::Auto => intrinsic_size,
+        LayoutLength::Pixel(value) => value,
+        LayoutLength::Star(w) if w.is_finite() && w > 0.0 => parent_size,
+        LayoutLength::Star(_) => 0.0,
+    };
+
+    raw.clamp(min_size.max(0.0), max_size.max(min_size).max(0.0))
 }
