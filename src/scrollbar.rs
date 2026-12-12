@@ -48,9 +48,17 @@ pub(crate) fn show(
 
     let visible_thumb = thumb.intersect(clip);
     let thumb_response = ui.interact(visible_thumb, id.with("scroll-thumb"), Sense::drag());
-    if thumb_response.dragged() {
-        next_offset =
-            (offset + thumb_response.drag_delta().y * max_offset / travel).clamp(0.0, max_offset);
+    // Anchor the drag to the press, excluding pointer motion before it.
+    // Absolute displacement also avoids applying a delta twice on a second pass.
+    if let Some(delta) = thumb_response.total_drag_delta() {
+        let anchor_id = id.with("scroll-drag-start");
+        let start = ui.data_mut(|data| {
+            if thumb_response.drag_started() {
+                data.insert_temp(anchor_id, offset);
+            }
+            data.get_temp::<f32>(anchor_id).unwrap_or(offset)
+        });
+        next_offset = (start + delta.y * max_offset / travel).clamp(0.0, max_offset);
     }
     let painter = ui.painter_at(clip);
     let visuals = ui.style().interact(&thumb_response);
