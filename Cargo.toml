@@ -1,0 +1,15 @@
+[package]
+name = "egui_rell"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "XAML-like declarative element layout for egui"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/kannagi0303/egui_rell"
+keywords = ["egui", "layout", "xaml", "gui"]
+categories = ["gui"]
+
+[dependencies]
+egui = { version = "0.37", default-features = false }
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
