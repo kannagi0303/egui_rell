@@ -37,6 +37,7 @@ pub struct UiElement<Role> {
     pub(crate) layout: ElementLayoutContract,
     pub(crate) id: Option<Id>,
     pub(crate) padding: Insets,
+    pub(crate) shrink_to_fit: bool,
     pub(crate) template_sizing: Option<TemplateSizing>,
     pub(crate) content_alignment: Option<(HorizontalAlignment, VerticalAlignment)>,
 }
@@ -45,6 +46,10 @@ pub struct UiElement<Role> {
 pub(crate) enum ElementKind<Role> {
     Block(Role),
     Spacer,
+    Decorated {
+        role: Role,
+        content: Box<UiElement<Role>>,
+    },
     Stack {
         axis: Axis,
         children: Vec<UiElement<Role>>,
@@ -110,6 +115,7 @@ impl<Role> UiElement<Role> {
             layout: ElementLayoutContract::default(),
             id: None,
             padding: Insets::default(),
+            shrink_to_fit: false,
             template_sizing: None,
             content_alignment: None,
         }
@@ -130,6 +136,13 @@ impl<Role> UiElement<Role> {
     /// Sets height. On the main axis, star heights share the space left after auto and fixed heights.
     pub fn height(mut self, height: LayoutLength) -> Self {
         self.layout.height = height;
+        self
+    }
+
+    /// Allows the main-axis allocation to shrink under pressure, up to its
+    /// minimum size. Useful for a measured label beside fixed actions.
+    pub fn shrink_to_fit(mut self) -> Self {
+        self.shrink_to_fit = true;
         self
     }
 
@@ -164,6 +177,26 @@ impl<Role> UiElement<Role> {
         self
     }
 
+    /// Draws a decoration over the element's allocated outer rectangle before
+    /// drawing its children. The children still supply the intrinsic size.
+    ///
+    /// Use the decoration role for a frame background, border, or hover
+    /// feedback. Padding added to the returned element is inside the frame.
+    pub fn decorate(mut self, role: Role) -> Self {
+        let layout = self.layout;
+        let template_sizing = self.template_sizing.take();
+        let shrink_to_fit = self.shrink_to_fit;
+        self.layout = ElementLayoutContract::new(LayoutLength::Auto, LayoutLength::Star(1.0));
+        let mut frame = Self::new(ElementKind::Decorated {
+            role,
+            content: Box::new(self),
+        })
+        .with_layout(layout);
+        frame.template_sizing = template_sizing;
+        frame.shrink_to_fit = shrink_to_fit;
+        frame
+    }
+
     /// Places layers over a base element. Layer alignment applies inside the overlay.
     ///
     /// The base drives intrinsic sizing. Layers are painted in the supplied order.
@@ -184,13 +217,16 @@ impl<Role> UiElement<Role> {
         // Preserve the anchor's outer layout when the panel branch appears.
         let layout = anchor.layout;
         let mut anchor = anchor;
+        let shrink_to_fit = anchor.shrink_to_fit;
         anchor.layout = ElementLayoutContract::new(LayoutLength::Auto, LayoutLength::Star(1.0));
-        Self::new(ElementKind::Popup {
+        let mut popup = Self::new(ElementKind::Popup {
             anchor: Box::new(anchor),
             panel: panel.map(Box::new),
             placement,
         })
-        .with_layout(layout)
+        .with_layout(layout);
+        popup.shrink_to_fit = shrink_to_fit;
+        popup
     }
 
     /// Clips a vertically scrollable branch. Size this element with a finite height.

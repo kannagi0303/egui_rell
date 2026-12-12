@@ -71,7 +71,7 @@ fn viewport_scope(viewport: egui::ViewportId) -> Id {
     Id::unique(("egui_rell", viewport))
 }
 
-/// Lays out the viewport's root and renders visible leaves in tree order.
+/// Lays out the viewport root and renders visible leaves and decorations in tree order.
 ///
 /// Call once per egui viewport per pass in a bounded host UI. Measurement may
 /// run more than once for a leaf, so it should read state without emitting
@@ -186,23 +186,30 @@ fn paint_depth<Role>(
             if entry.scroll_content_height.is_some() {
                 scroll_ancestors.push(index);
             }
-            if let ElementKind::Block(role) = &entry.element.kind
-                && item.clip.is_positive()
+            let drawing = match &entry.element.kind {
+                ElementKind::Block(role) => Some((role, item.content_rect, item.clip)),
+                ElementKind::Decorated { role, .. } => {
+                    Some((role, item.outer_rect, item.outer_clip))
+                }
+                _ => None,
+            };
+            if let Some((role, rect, clip)) = drawing
+                && clip.is_positive()
             {
                 let mut leaf = ui.new_child(
                     UiBuilder::new()
                         .scope_id(entry.id)
                         .layout(egui::Layout::top_down(egui::Align::Min))
-                        .max_rect(item.content_rect),
+                        .max_rect(rect),
                 );
-                leaf.set_clip_rect(item.clip);
+                leaf.set_clip_rect(clip);
                 render(
                     role,
                     &mut Slot {
                         ui: &mut leaf,
                         id: entry.id,
-                        rect: item.content_rect,
-                        clip: item.clip,
+                        rect,
+                        clip,
                     },
                 );
             }

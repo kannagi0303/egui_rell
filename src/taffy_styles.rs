@@ -1,9 +1,7 @@
 use taffy::AlignSelf;
 use taffy::prelude::*;
 
-use crate::contracts::{
-    ElementLayoutContract, HorizontalAlignment, LayoutLength, VerticalAlignment,
-};
+use crate::contracts::{HorizontalAlignment, LayoutLength, VerticalAlignment};
 use crate::element::{Axis, Insets, UiElement};
 use crate::template::TemplateSizing;
 
@@ -27,8 +25,8 @@ pub(crate) fn element_style<Role>(element: &UiElement<Role>, parent: Axis, scale
         Axis::Horizontal => vertical_cross(contract.vertical_alignment, contract.height),
         Axis::Vertical => horizontal_cross(contract.horizontal_alignment, contract.width),
     });
-    let main = main_length(contract, parent);
-    style.flex_shrink = 0.0;
+    let main = main_length(element, parent);
+    style.flex_shrink = if element.shrink_to_fit { 1.0 } else { 0.0 };
     if let LayoutLength::Star(weight) = main {
         style.flex_grow = star_weight(weight) * scale;
         style.flex_basis = length(0.0);
@@ -58,7 +56,13 @@ pub(crate) fn direction(axis: Axis) -> FlexDirection {
     }
 }
 
-fn main_length(layout: ElementLayoutContract, axis: Axis) -> LayoutLength {
+fn main_length<Role>(element: &UiElement<Role>, axis: Axis) -> LayoutLength {
+    match element.template_sizing {
+        Some(TemplateSizing::Star(weight)) => return LayoutLength::Star(weight),
+        Some(_) => return LayoutLength::Auto,
+        None => {}
+    }
+    let layout = element.layout;
     match axis {
         Axis::Horizontal => layout.width,
         Axis::Vertical => layout.height,
@@ -68,7 +72,7 @@ fn main_length(layout: ElementLayoutContract, axis: Axis) -> LayoutLength {
 pub(crate) fn weight_scale<Role>(children: &[UiElement<Role>], axis: Axis) -> f32 {
     let minimum = children
         .iter()
-        .filter_map(|child| match main_length(child.layout, axis) {
+        .filter_map(|child| match main_length(child, axis) {
             LayoutLength::Star(weight) if star_weight(weight) > 0.0 => Some(star_weight(weight)),
             _ => None,
         })
@@ -164,16 +168,13 @@ fn apply_template_sizing(style: &mut Style, axis: Axis, sizing: TemplateSizing) 
             &mut style.max_size.height,
         ),
     };
-    style.flex_grow = 0.0;
     style.flex_shrink = 1.0;
-    style.flex_basis = auto();
     match sizing {
-        TemplateSizing::Auto => *size = auto(),
-        TemplateSizing::Star(weight) => {
+        // An auto slot honors a resolved block's preferred element size.
+        TemplateSizing::Auto => {}
+        TemplateSizing::Star(_) => {
+            // Keep the normalized weight, basis and element bounds.
             *size = length(0.0);
-            *max = percent(1.0);
-            style.flex_basis = length(0.0);
-            style.flex_grow = weight.max(0.0);
         }
         TemplateSizing::FixedPx(value) => {
             let value = value.max(0.0);

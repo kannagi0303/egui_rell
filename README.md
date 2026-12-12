@@ -35,7 +35,8 @@ controls. A vertical scroll branch supports wheel, trackpad and a draggable over
 scrollbar. Overlays stack branches inside an element. Use
 `UiElement::popup(anchor, panel, placement)` to place an optional panel above or
 below an anchor in the same viewport. The caller owns whether the popup is open
-and chooses its placement.
+and chooses above or below placement. A wide panel shifts horizontally to stay
+inside the host when possible. Panels wider than the host are clipped.
 
 Existing XAML-like templates can keep their parent-axis sizing vocabulary:
 
@@ -51,5 +52,10 @@ let root = cols([
 
 Use `into_element_with` to resolve a role to a composed element branch. Mount
 the result with the same `show` entry point.
+
+Use `decorate(role)` for a frame, background or hover affordance around a
+composed element. A decoration receives the outer rectangle and paints before
+its children. An element with a preferred width can use `shrink_to_fit()` to
+give up space to fixed actions when a row narrows.
 
 MIT licensed.

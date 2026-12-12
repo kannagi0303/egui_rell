@@ -1,0 +1,84 @@
+name: Rust crate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Validate, check Trusted Publishing, or publish from main
+        type: choice
+        options: [validate, oidc-check, first-publish, publish]
+        default: validate
+      version:
+        description: Exact Cargo.toml version required for publication
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - run: cargo +stable generate-lockfile
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - run: cargo +stable test --locked
+      - run: cargo +stable package --locked
+
+  crates_io:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode != 'validate'
+    needs: validate
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: egui-rell-crates-io
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify release version and package
+        if: inputs.mode == 'publish' || inputs.mode == 'first-publish'
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $metadata = cargo +stable metadata --no-deps --format-version 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $crate = ($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'egui_rell'
+          if (!$crate.version -or $crate.version -cne $env:EXPECTED_VERSION) {
+            throw 'Enter the exact egui_rell version from Cargo.toml.'
+          }
+          cargo +stable generate-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo +stable package --locked
+      - name: Obtain a short-lived crates.io token
+        if: inputs.mode == 'oidc-check' || inputs.mode == 'publish'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: First publication with a temporary repository secret
+        if: inputs.mode == 'first-publish'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          if (!$env:CARGO_REGISTRY_TOKEN) { throw 'Set CRATES_IO_TOKEN for first publication.' }
+          cargo +stable publish --locked --registry crates-io
+      - name: Publish via Trusted Publishing
+        if: inputs.mode == 'publish'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo +stable publish --locked --registry crates-io

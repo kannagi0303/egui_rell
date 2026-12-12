@@ -8,6 +8,8 @@ pub(crate) struct Geometry {
     origin: Pos2,
     pub(crate) child_clip: Rect,
     pub(crate) content_rect: Rect,
+    pub(crate) outer_rect: Rect,
+    pub(crate) outer_clip: Rect,
     pub(crate) clip: Rect,
     pub(crate) offset: f32,
     pub(crate) max_offset: f32,
@@ -38,7 +40,15 @@ pub(crate) fn project<Role>(
             (parent.origin - vec2(0.0, parent.offset), parent_clip, depth)
         });
         let layout = entry.layout;
-        let origin = origin + vec2(layout.location.x, layout.location.y);
+        let mut origin = origin + vec2(layout.location.x, layout.location.y);
+        // Popups escape ancestor clips. Keep the panel inside the host horizontally
+        // without changing the anchor allocation or the chosen vertical placement.
+        if entry.popup_root && clip.is_positive() {
+            origin.x = origin.x.clamp(
+                clip.left(),
+                (clip.right() - layout.size.width).max(clip.left()),
+            );
+        }
         let rect = Rect::from_min_size(origin, vec2(layout.size.width, layout.size.height));
         let content_min = origin + vec2(layout.padding.left, layout.padding.top);
         let content_max = rect.max - vec2(layout.padding.right, layout.padding.bottom);
@@ -70,6 +80,8 @@ pub(crate) fn project<Role>(
             origin,
             child_clip,
             content_rect: leaf_rect,
+            outer_rect: rect,
+            outer_clip: clip.intersect(rect),
             clip: clip.intersect(content_rect).intersect(leaf_rect),
             offset,
             max_offset,

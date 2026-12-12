@@ -87,7 +87,15 @@ pub(crate) fn solve<'a, Role>(
         &builder.pending,
         measure,
     );
-    if position_popups(&mut builder.tree, &builder.pending) {
+    let floating_layers = builder
+        .pending
+        .iter()
+        .filter(|entry| entry.frame.is_some())
+        .count();
+    for _ in 0..floating_layers {
+        if !position_floating_layers(&mut builder.tree, &builder.pending) {
+            break;
+        }
         compute_layout(
             &mut builder.tree,
             frame,
@@ -149,33 +157,50 @@ fn compute_layout<Role>(
     .expect("valid layout tree");
 }
 
-// Resolve popup insets from the already measured anchors. Taffy can then
-// arrange the absolute panels in the same tree without affecting inline size.
-fn position_popups<Role>(tree: &mut TaffyTree<usize>, pending: &[Pending<'_, Role>]) -> bool {
-    let mut repositioned = false;
-    for panel in pending.iter().filter(|entry| entry.popup_root) {
-        let wrapper = panel.frame.expect("valid popup frame");
-        let anchor = &pending[panel.parent.expect("valid popup owner")];
-        let ElementKind::Popup { placement, .. } = anchor.element.kind else {
-            unreachable!("popup frame must belong to an anchor");
-        };
-        let height = tree
-            .layout(anchor.node)
-            .expect("valid popup anchor")
-            .size
-            .height;
-        let mut style = tree.style(wrapper).expect("valid popup style").clone();
-        match placement {
-            PopupPlacement::Above => {
-                let height = tree.layout(wrapper).expect("valid popup frame").size.height;
-                style.inset.top = length(-height);
-            }
-            PopupPlacement::Below => style.inset.top = length(height),
+// Resolve absolute layer geometry from the measured owner. A nested absolute
+// frame can depend on its parent's new size, so re-run the same tree only when
+// its frame style changed. Each pass resolves at least one level of nesting.
+fn position_floating_layers<Role>(
+    tree: &mut TaffyTree<usize>,
+    pending: &[Pending<'_, Role>],
+) -> bool {
+    let mut changed = false;
+    for entry in pending {
+        let Some(frame) = entry.frame else { continue };
+        let owner = &pending[entry.parent.expect("valid floating layer owner")];
+        let owner_layout = tree.layout(owner.node).expect("valid floating layer owner");
+        let previous = tree.style(frame).expect("valid floating layer style");
+        let mut style = previous.clone();
+        if entry.popup_root {
+            let ElementKind::Popup { placement, .. } = owner.element.kind else {
+                unreachable!("popup frame must belong to an anchor");
+            };
+            let top = match placement {
+                PopupPlacement::Above => {
+                    -tree.layout(frame).expect("valid popup frame").size.height
+                }
+                PopupPlacement::Below => owner_layout.size.height,
+            };
+            style.inset.top = length(top);
+        } else {
+            let padding = owner_layout.padding;
+            style.inset = taffy::geometry::Rect {
+                left: length(padding.left),
+                right: auto(),
+                top: length(padding.top),
+                bottom: auto(),
+            };
+            style.size = Size {
+                width: length((owner_layout.size.width - padding.left - padding.right).max(0.0)),
+                height: length((owner_layout.size.height - padding.top - padding.bottom).max(0.0)),
+            };
         }
-        tree.set_style(wrapper, style).expect("valid popup frame");
-        repositioned = true;
+        if style != *previous {
+            tree.set_style(frame, style).expect("valid floating layer");
+            changed = true;
+        }
     }
-    repositioned
+    changed
 }
 
 impl<'a, Role> Builder<'a, Role> {
@@ -229,6 +254,13 @@ impl<'a, Role> Builder<'a, Role> {
                     .expect("valid leaf");
             }
             ElementKind::Spacer => {}
+            ElementKind::Decorated { content, .. } => {
+                let mut content_style = element_style(content, Axis::Vertical, 1.0);
+                // When the frame is Auto, keep its child's intrinsic height.
+                content_style.flex_basis = auto();
+                content_style.flex_shrink = 1.0;
+                children.push(self.add(content, Some(index), id.with(0), content_style)?);
+            }
             ElementKind::Stack {
                 axis,
                 children: elements,

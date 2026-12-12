@@ -6,6 +6,7 @@ rust-version = "1.95"
 description = "XAML-like declarative element layout for egui"
 license = "MIT"
 readme = "README.md"
+include = ["src/**", "Cargo.toml", "README.md", "LICENSE.txt"]
 repository = "https://github.com/kannagi0303/egui_rell"
 keywords = ["egui", "layout", "xaml", "gui"]
 categories = ["gui"]
