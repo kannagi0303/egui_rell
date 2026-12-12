@@ -13,7 +13,7 @@ on:
         options: [validate, oidc-check, first-publish, publish]
         default: validate
       version:
-        description: Exact Cargo.toml version required for publication
+        description: Expected version (optional). Leave blank to use Cargo.toml.
         type: string
         required: false
 
@@ -60,9 +60,14 @@ jobs:
           $metadata = cargo +stable metadata --no-deps --format-version 1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $crate = ($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'egui_rell'
-          if (!$crate.version -or $crate.version -cne $env:EXPECTED_VERSION) {
-            throw 'Enter the exact egui_rell version from Cargo.toml.'
+          if (!$crate.version) {
+            throw 'Could not read the egui_rell version from Cargo.toml.'
           }
+          $expectedVersion = ([string] $env:EXPECTED_VERSION).Trim()
+          if ($expectedVersion -and $crate.version -cne $expectedVersion) {
+            throw "Requested version $expectedVersion does not match Cargo.toml version $($crate.version)."
+          }
+          Write-Host "Using egui_rell $($crate.version) from Cargo.toml."
           cargo +stable generate-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo +stable package --locked
